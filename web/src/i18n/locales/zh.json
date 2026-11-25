@@ -1,5 +1,12 @@
 {
   "translation": {
+    "Select API token": "选择 API 令牌",
+    "Enter token and model manually": "手动填写令牌和模型",
+    "Unable to load API token": "无法读取 API 令牌",
+    "Unable to load API tokens": "无法加载 API 令牌列表",
+    "Unable to load models": "无法加载模型列表",
+    "Create an enabled API token in API Keys first, or enter one manually below.": "请先在令牌管理中创建并启用令牌，或在下方手动填写。",
+    "No available models. Check channels and token permissions, or enter a model manually below.": "没有可用模型，请检查渠道和令牌权限，或在下方手动填写模型。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

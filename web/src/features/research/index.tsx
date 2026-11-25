@@ -51,6 +51,7 @@ import { KnowledgeSearch } from './knowledge-search'
 import { MomentumScreen } from './momentum-screen'
 import { QuantBacktest } from './quant-backtest'
 import { ResearchActions } from './research-actions'
+import { ResearchModelSettings } from './research-model-settings'
 import { readReport, type SavedDocument } from './research-workflow'
 import { SourceDialog } from './source-dialog'
 
@@ -78,6 +79,7 @@ export function ResearchAssistant() {
   const questionRef = useRef<HTMLTextAreaElement>(null)
   const [analysisContext, setAnalysisContext] = useState('')
   const [researchBusy, setResearchBusy] = useState(false)
+  const [credentialsBusy, setCredentialsBusy] = useState(false)
   const [scope, setScope] = useState('*')
   const [viewedDocument, setViewedDocument] = useState<SavedDocument | null>(
     null
@@ -252,7 +254,7 @@ export function ResearchAssistant() {
           model: input.model.trim(),
           question: input.question,
           context: input.context,
-          max_tokens: 512,
+          max_tokens: 8192,
           reasoning_effort: input.model
             .trim()
             .toLowerCase()
@@ -320,7 +322,8 @@ export function ResearchAssistant() {
     extract.isPending ||
     assistant.isPending ||
     removeDocument.isPending ||
-    researchBusy
+    researchBusy ||
+    credentialsBusy
   function ask() {
     if (
       !userId ||
@@ -463,26 +466,42 @@ export function ResearchAssistant() {
                 {t('Scanned PDF files require OCR and are not supported yet.')}
               </p>
             </details>
-            <div className='space-y-2'>
-              <Label htmlFor='research-token'>{t('API token')}</Label>
-              <Input
-                id='research-token'
-                type='password'
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                autoComplete='off'
+            {userId && (
+              <ResearchModelSettings
+                key={`model-settings:${userId}`}
+                ownerId={userId}
+                model={model}
                 disabled={pending}
+                onTokenChange={setToken}
+                onBusyChange={setCredentialsBusy}
+                onModelChange={setModel}
               />
-            </div>
-            <div className='space-y-2'>
-              <Label htmlFor='research-model'>{t('Model')}</Label>
-              <Input
-                id='research-model'
-                value={model}
-                disabled={pending}
-                onChange={(e) => setModel(e.target.value)}
-              />
-            </div>
+            )}
+            <details className='space-y-3'>
+              <summary className='cursor-pointer text-sm font-medium'>
+                {t('Enter token and model manually')}
+              </summary>
+              <div className='space-y-2'>
+                <Label htmlFor='research-token'>{t('API token')}</Label>
+                <Input
+                  id='research-token'
+                  type='password'
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  autoComplete='off'
+                  disabled={pending}
+                />
+              </div>
+              <div className='space-y-2'>
+                <Label htmlFor='research-model'>{t('Model')}</Label>
+                <Input
+                  id='research-model'
+                  value={model}
+                  disabled={pending}
+                  onChange={(e) => setModel(e.target.value)}
+                />
+              </div>
+            </details>
             <KnowledgeLibrary
               key={userId ?? 'anonymous'}
               documents={documents.data ?? []}

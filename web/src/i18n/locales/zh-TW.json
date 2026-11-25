@@ -1,5 +1,12 @@
 {
   "translation": {
+    "Select API token": "選擇 API 權杖",
+    "Enter token and model manually": "手動填寫權杖和模型",
+    "Unable to load API token": "無法讀取 API 權杖",
+    "Unable to load API tokens": "無法載入 API 權杖清單",
+    "Unable to load models": "無法載入模型清單",
+    "Create an enabled API token in API Keys first, or enter one manually below.": "請先在權杖管理中建立並啟用權杖，或在下方手動填寫。",
+    "No available models. Check channels and token permissions, or enter a model manually below.": "沒有可用模型，請檢查渠道和權杖權限，或在下方手動填寫模型。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

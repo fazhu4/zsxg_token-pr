@@ -186,7 +186,7 @@ export async function answerPassages(options: {
       task: 'answer',
       question: options.question,
       context: JSON.stringify({ response_language: options.language }),
-      max_tokens: 4096,
+      max_tokens: 8192,
       documents: options.passages.map((item) => ({
         id: item.id,
         name: item.name,

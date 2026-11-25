@@ -1,5 +1,12 @@
 {
   "translation": {
+    "Select API token": "Select API token",
+    "Enter token and model manually": "Enter token and model manually",
+    "Unable to load API token": "Unable to load API token",
+    "Unable to load API tokens": "Unable to load API tokens",
+    "Unable to load models": "Unable to load models",
+    "Create an enabled API token in API Keys first, or enter one manually below.": "Create an enabled API token in API Keys first, or enter one manually below.",
+    "No available models. Check channels and token permissions, or enter a model manually below.": "No available models. Check channels and token permissions, or enter a model manually below.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
