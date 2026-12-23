@@ -23,6 +23,7 @@ export type StoredIndex = {
   vectors: number[][]
 }
 export type DocumentCache = {
+  invalidate?: (ids: number[]) => Promise<void>
   get: (id: number) => Promise<StoredIndex | undefined>
   put: (id: number, value: StoredIndex) => Promise<void>
 }
@@ -35,16 +36,18 @@ async function access<T>(
 ): Promise<T> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open('knowledge-vectors-v1', 1)
-    open.onupgradeneeded = () => open.result.createObjectStore('documents')
-    open.onsuccess = () => resolve(open.result)
-    open.onerror = () => reject(open.error)
+    open.addEventListener('upgradeneeded', () =>
+      open.result.createObjectStore('documents')
+    )
+    open.addEventListener('success', () => resolve(open.result))
+    open.addEventListener('error', () => reject(open.error))
   })
   try {
     return await new Promise<T>((resolve, reject) => {
       const tx = db.transaction('documents', mode)
       const op = request(tx.objectStore('documents'))
-      tx.oncomplete = () => resolve(op.result)
-      tx.onabort = () => reject(tx.error)
+      tx.addEventListener('complete', () => resolve(op.result))
+      tx.addEventListener('abort', () => reject(tx.error))
     })
   } finally {
     db.close()
@@ -57,21 +60,49 @@ export function documentCache(
   credential: string
 ): DocumentCache {
   const key = (id: number) => [owner, id, model.trim(), credential]
+  // One cache handle per search. A concurrent clear invalidates pending writes.
+  let generation: Promise<number> | undefined
   return {
-    get: (id) =>
-      access<StoredIndex | undefined>('readonly', (store) =>
+    invalidate: async (ids) => {
+      await access('readwrite', (store) => {
+        for (const id of ids) store.delete(key(id))
+        return advanceGeneration(store, owner)
+      })
+    },
+    get: async (id) => {
+      generation ??= access<number | undefined>('readonly', (store) =>
+        store.get(owner)
+      ).then((value) => value ?? 0)
+      await generation
+      return access<StoredIndex | undefined>('readonly', (store) =>
         store.get(key(id))
-      ),
+      )
+    },
     put: async (id, value) => {
-      await access('readwrite', (store) => store.put(value, key(id)))
+      const expected = await generation
+      await access('readwrite', (store) => {
+        const current = store.get(owner)
+        current.addEventListener('success', () => {
+          if ((current.result ?? 0) === expected) store.put(value, key(id))
+        })
+        return current
+      })
     },
   }
 }
 
+function advanceGeneration(store: IDBObjectStore, owner: number) {
+  const current = store.get(owner)
+  current.addEventListener('success', () =>
+    store.put((current.result ?? 0) + 1, owner)
+  )
+  return current
+}
 export async function clearDocumentIndexes(owner: number, id?: number) {
   if (typeof indexedDB === 'undefined') return
   const prefix = id === undefined ? [owner] : [owner, id]
-  await access('readwrite', (store) =>
+  await access('readwrite', (store) => {
     store.delete(IDBKeyRange.bound(prefix, [...prefix, []]))
-  )
+    return advanceGeneration(store, owner)
+  })
 }

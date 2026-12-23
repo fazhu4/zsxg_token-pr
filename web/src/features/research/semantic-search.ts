@@ -89,8 +89,9 @@ function unitVector(value: unknown): number[] {
 // Change detector for immutable document IDs, also works on HTTP origins.
 function documentVersion(doc: SavedDocument) {
   let hash = 2166136261
-  for (let i = 0; i < doc.text.length; i++)
+  for (let i = 0; i < doc.text.length; i++) {
     hash = Math.imul(hash ^ doc.text.charCodeAt(i), 16777619)
+  }
   return [doc.created_at, doc.text.length, hash].join(':')
 }
 
@@ -150,13 +151,20 @@ export async function semanticSearch(options: {
     return vectors
   }
   const texts = new Map(options.documents.map((doc) => [doc.id, doc.text]))
+  const excerpt = (id: number, from: number, to: number) => {
+    const text = texts.get(id)
+    if (text === undefined) throw new Error('Missing indexed source')
+    return text.slice(from, to)
+  }
+  async function discardIncompatibleIndex(): Promise<never> {
+    await options.cache
+      ?.invalidate?.(options.documents.map((doc) => doc.id))
+      .catch(() => undefined)
+    throw new Error('Embedding model dimensions changed')
+  }
   let index = options.index
   if (!reusable || !index) {
     const chunks: SemanticIndex['chunks'] = []
-    const excerpt = (i: number) => {
-      const c = chunks[i]
-      return texts.get(c.documentId)!.slice(c.from, c.to)
-    }
     const vectors: number[][] = []
     const missing: number[] = []
     const pending: {
@@ -175,9 +183,9 @@ export async function semanticSearch(options: {
         saved.offsets.length === saved.vectors.length &&
         saved.vectors.length === chunkCount([doc])
       ) {
-        for (const [start, end, from, to] of saved.offsets)
+        for (const [start, end, from, to] of saved.offsets) {
           chunks.push({
-            id: 'S' + (chunks.length + 1),
+            id: `S${chunks.length + 1}`,
             documentId: doc.id,
             name: doc.name,
             start,
@@ -185,6 +193,7 @@ export async function semanticSearch(options: {
             from,
             to,
           })
+        }
         vectors.push(...saved.vectors)
       } else {
         const start = chunks.length
@@ -192,7 +201,7 @@ export async function semanticSearch(options: {
         for (const chunk of semanticChunks([doc])) {
           missing.push(chunks.length)
           chunks.push({
-            id: 'S' + (chunks.length + 1),
+            id: `S${chunks.length + 1}`,
             documentId: doc.id,
             name: doc.name,
             start: chunk.start,
@@ -209,13 +218,19 @@ export async function semanticSearch(options: {
     total += Math.ceil(missing.length / 16)
     for (let start = 0; start < missing.length; start += 16) {
       const batch = missing.slice(start, start + 16)
-      const values = await embed(batch.map(excerpt))
+      const values = await embed(
+        batch.map((i) => {
+          const c = chunks[i]
+          return excerpt(c.documentId, c.from, c.to)
+        })
+      )
       batch.forEach((i, j) => {
         vectors[i] = values[j]
       })
     }
-    if (vectors.some((v) => v.length !== vectors[0].length))
-      throw new Error('Inconsistent embedding dimensions')
+    if (vectors.some((v) => v.length !== vectors[0].length)) {
+      return discardIncompatibleIndex()
+    }
     for (const { id, version, start, end } of pending) {
       options.signal.throwIfAborted()
       const record: StoredIndex = {
@@ -231,7 +246,7 @@ export async function semanticSearch(options: {
   }
   const [query] = await embed([options.query.trim()])
   if (query.length !== index.vectors[0].length) {
-    throw new Error('Embedding model dimensions changed')
+    return discardIncompatibleIndex()
   }
   const passages = index.chunks
     .map((chunk, i) => ({
@@ -244,7 +259,7 @@ export async function semanticSearch(options: {
     index,
     passages: passages.map(({ from, to, ...passage }, i) => ({
       ...passage,
-      text: texts.get(passage.documentId)!.slice(from, to),
+      text: excerpt(passage.documentId, from, to),
       id: `S${i + 1}`,
     })),
   }

@@ -245,3 +245,35 @@ test('restores per-document vectors after reload, embedding only changed sources
   expect(JSON.stringify([...saved])).not.toContain('secret')
   expect(JSON.stringify([...saved])).not.toContain('央行')
 })
+
+test('invalidates stale document vectors without silently billing a rebuild', async () => {
+  const invalidate = vi.fn(async (_ids: number[]) => {})
+  const cache = { get: async () => undefined, put: async () => {}, invalidate }
+  const options = {
+    documents: docs,
+    query: 'q',
+    model: 'embed',
+    token: 't',
+    signal: new AbortController().signal,
+    index: null,
+    onProgress: vi.fn(),
+    cache,
+  }
+  let vector = [1, 0]
+  const send = vi.fn(async (_url: string, init: RequestInit) => ({
+    ok: true,
+    json: async () => ({
+      data: JSON.parse(String(init.body)).input.map(
+        (_: string, index: number) => ({ index, embedding: vector })
+      ),
+    }),
+  }))
+  vi.stubGlobal('fetch', send)
+  const { index } = await semanticSearch(options)
+  vector = [1, 0, 0]
+  await expect(semanticSearch({ ...options, index })).rejects.toThrow(
+    'dimensions'
+  )
+  expect(invalidate).toHaveBeenCalledWith([1, 2])
+  expect(send).toHaveBeenCalledTimes(3)
+})

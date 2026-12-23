@@ -161,13 +161,13 @@ export function KnowledgeSearch(props: {
         }
       }
       if (!ownerId) throw new Error('Missing account')
-      let credential = props.tokenId ? 'id:' + props.tokenId : ''
-      if (!credential && globalThis.crypto?.subtle) {
+      let credential = props.tokenId ? `id:${props.tokenId}` : ''
+      if (globalThis.crypto?.subtle) {
         const digest = await crypto.subtle.digest(
           'SHA-256',
           new TextEncoder().encode(props.token.trim())
         )
-        credential = 'manual:' + Array.from(new Uint8Array(digest)).join('.')
+        credential = `digest:${[...new Uint8Array(digest)].join('.')}`
       }
       const data = await semanticSearch({
         cache: credential
@@ -199,6 +199,7 @@ export function KnowledgeSearch(props: {
     },
     onError: (failure) => {
       if (abortRef.current?.signal.aborted) return
+      setIndex(null)
       setError(
         t(
           'Unable to search or answer. Try keyword search or check the model configuration.'
@@ -313,10 +314,11 @@ export function KnowledgeSearch(props: {
             variant='outline'
             disabled={props.disabled || job.isPending || !ownerId}
             onClick={() => {
-              if (ownerId)
+              if (ownerId) {
                 void clearDocumentIndexes(ownerId).catch(() =>
                   setError(t('Unable to complete the request'))
                 )
+              }
               setIndex(null)
               setResult(null)
               setReport(null)
