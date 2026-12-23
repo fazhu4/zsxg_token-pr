@@ -31,6 +31,7 @@ import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { ResearchAssistant } from '../index'
+import { KnowledgeSearch } from '../knowledge-search'
 
 beforeEach(() => {
   useAuthStore.getState().auth.setUser({ id: 1, username: 'test', role: 1 })
@@ -436,4 +437,67 @@ test('attaches a backtest result and asks without a document', async () => {
     kind: 'backtest',
     final_equity_fen: 10000000,
   })
+})
+
+test('reuse displayed passages across questions until the corpus changes', async () => {
+  const user = userEvent.setup()
+  const client = new QueryClient()
+  const search = vi.spyOn(api, 'post').mockResolvedValue({
+    data: {
+      success: true,
+      data: [
+        {
+          document_id: '1',
+          name: 'guide',
+          text: 'E01: reset',
+          start_rune: 0,
+          end_rune: 10,
+          score: 1,
+        },
+      ],
+    },
+  })
+  const chat = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content: 'Reset [S1]' } }] }),
+  })
+  vi.stubGlobal('fetch', chat)
+  const view = (id: number) => {
+    const docs = [{ id, name: 'guide', text: 'E01: reset' }]
+    return (
+      <QueryClientProvider client={client}>
+        <KnowledgeSearch
+          documents={docs}
+          allDocuments={docs}
+          model='chat'
+          token='test'
+          disabled={false}
+          onBusyChange={() => {}}
+        />
+      </QueryClientProvider>
+    )
+  }
+  const { rerender } = render(view(1))
+  const query = screen.getByLabelText('Knowledge query')
+  await user.type(query, 'E01')
+  await user.click(screen.getByRole('button', { name: 'Keyword search' }))
+  const ask = await screen.findByRole('button', {
+    name: 'Ask agent using these passages',
+  })
+  await user.click(ask)
+  await screen.findByLabelText('Result title')
+  await user.clear(query)
+  expect(screen.getByLabelText('Result title')).toHaveValue('E01')
+  expect(ask).toBeDisabled()
+  await user.type(query, 'How to reset?')
+  await user.click(ask)
+  await waitFor(() => expect(chat).toHaveBeenCalledTimes(2))
+  expect(search).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(chat.mock.calls[1][1].body)).toMatchObject({
+    question: 'How to reset?',
+    documents: [{ text: 'E01: reset' }],
+  })
+  rerender(view(2))
+  expect(screen.queryByText('E01: reset')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Result title')).not.toBeInTheDocument()
 })

@@ -61,8 +61,12 @@ export function KnowledgeSearch(props: {
   const ownerId = useAuthStore((state) => state.auth.user?.id)
   const [query, setQuery] = useState('')
   const [embeddingModel, setEmbeddingModel] = useState('')
+  const [searchedQuery, setSearchedQuery] = useState('')
   const [result, setResult] = useState<SemanticPassage[] | null>(null)
-  const [report, setReport] = useState<ResearchReport | null>(null)
+  const [report, setReport] = useState<{
+    title: string
+    value: ResearchReport
+  } | null>(null)
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
   const [source, setSource] = useState<SemanticPassage | null>(null)
@@ -82,11 +86,11 @@ export function KnowledgeSearch(props: {
     return () => {
       abortRef.current?.abort()
     }
-  }, [corpusKey, embeddingModel, ownerId])
+  }, [corpusKey, ownerId])
   useEffect(() => {
     setIndex(null)
     abortRef.current?.abort()
-  }, [props.token])
+  }, [props.token, embeddingModel])
   const chunkCount = useMemo(() => {
     try {
       return semanticChunks(props.documents).length
@@ -104,6 +108,7 @@ export function KnowledgeSearch(props: {
         return {
           mode,
           ownerId,
+          title: query,
           report: await answerPassages({
             question: query,
             passages: result ?? [],
@@ -172,9 +177,10 @@ export function KnowledgeSearch(props: {
       if (useAuthStore.getState().auth.user?.id !== data.ownerId) return
       if (data.mode === 'semantic' && 'index' in data) setIndex(data.index)
       if (data.mode === 'answer' && data.report) {
-        setReport(data.report)
+        setReport({ title: data.title, value: data.report })
         setRevision((value) => value + 1)
       } else {
+        setSearchedQuery(query)
         setResult(data.passages ?? [])
         setReport(null)
       }
@@ -233,8 +239,7 @@ export function KnowledgeSearch(props: {
           disabled={props.disabled || job.isPending}
           onChange={(event) => {
             setQuery(event.target.value)
-            setResult(null)
-            setReport(null)
+            setError('')
           }}
         />
         <Label htmlFor='embedding-model'>{t('Embedding model')}</Label>
@@ -348,6 +353,11 @@ export function KnowledgeSearch(props: {
           </p>
         )}
         {error && <p role='alert'>{error}</p>}
+        {result && searchedQuery !== query && (
+          <p className='text-muted-foreground text-sm break-words'>
+            {t('Knowledge query')}: {searchedQuery}
+          </p>
+        )}
         {result?.length === 0 && (
           <p role='status'>{t('No matching passages')}</p>
         )}
@@ -371,12 +381,7 @@ export function KnowledgeSearch(props: {
         {!!result?.length && (
           <Button
             type='button'
-            disabled={
-              props.disabled ||
-              job.isPending ||
-              !props.token.trim() ||
-              !props.model.trim()
-            }
+            disabled={blocked || !props.token.trim() || !props.model.trim()}
             onClick={() => run('answer')}
           >
             {t('Ask agent using these passages')}
@@ -385,8 +390,8 @@ export function KnowledgeSearch(props: {
         {report && ownerId && (
           <ReportEditor
             key={revision}
-            report={report}
-            title={query}
+            report={report.value}
+            title={report.title}
             documents={props.allDocuments}
             ownerId={ownerId}
             knowledgeBase={knowledgeBase}
