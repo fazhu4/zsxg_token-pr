@@ -37,11 +37,12 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { documentCache, clearDocumentIndexes } from './document-index'
 import { ReportEditor } from './research-report-editor'
 import type { ResearchReport, SavedDocument } from './research-workflow'
 import {
   answerPassages,
-  semanticChunks,
+  chunkCount as countChunks,
   semanticSearch,
   type SemanticIndex,
   type SemanticPassage,
@@ -52,6 +53,7 @@ export function KnowledgeSearch(props: {
   documents: SavedDocument[]
   allDocuments: SavedDocument[]
   model: string
+  tokenId?: number
   token: string
   disabled: boolean
   onBusyChange: (busy: boolean) => void
@@ -61,7 +63,6 @@ export function KnowledgeSearch(props: {
   const ownerId = useAuthStore((state) => state.auth.user?.id)
   const [query, setQuery] = useState('')
   const [embeddingModel, setEmbeddingModel] = useState('')
-  const [searchedQuery, setSearchedQuery] = useState('')
   const [result, setResult] = useState<SemanticPassage[] | null>(null)
   const [report, setReport] = useState<{
     title: string
@@ -90,10 +91,10 @@ export function KnowledgeSearch(props: {
   useEffect(() => {
     setIndex(null)
     abortRef.current?.abort()
-  }, [props.token, embeddingModel])
+  }, [props.token, props.tokenId, embeddingModel])
   const chunkCount = useMemo(() => {
     try {
-      return semanticChunks(props.documents).length
+      return countChunks(props.documents)
     } catch {
       return 0
     }
@@ -159,7 +160,19 @@ export function KnowledgeSearch(props: {
           })),
         }
       }
+      if (!ownerId) throw new Error('Missing account')
+      let credential = props.tokenId ? 'id:' + props.tokenId : ''
+      if (!credential && globalThis.crypto?.subtle) {
+        const digest = await crypto.subtle.digest(
+          'SHA-256',
+          new TextEncoder().encode(props.token.trim())
+        )
+        credential = 'manual:' + Array.from(new Uint8Array(digest)).join('.')
+      }
       const data = await semanticSearch({
+        cache: credential
+          ? documentCache(ownerId, embeddingModel, credential)
+          : undefined,
         documents: props.documents,
         query,
         model: embeddingModel,
@@ -180,7 +193,6 @@ export function KnowledgeSearch(props: {
         setReport({ title: data.title, value: data.report })
         setRevision((value) => value + 1)
       } else {
-        setSearchedQuery(query)
         setResult(data.passages ?? [])
         setReport(null)
       }
@@ -239,6 +251,8 @@ export function KnowledgeSearch(props: {
           disabled={props.disabled || job.isPending}
           onChange={(event) => {
             setQuery(event.target.value)
+            setResult(null)
+            setSource(null)
             setError('')
           }}
         />
@@ -252,12 +266,12 @@ export function KnowledgeSearch(props: {
         />
         <p className='text-muted-foreground text-sm'>
           {t(
-            'Semantic search sends document passages to the selected embedding provider and is billed by token usage. The index is reused only in this session.'
+            'Semantic search bills new passages and each query. This browser caches vectors and offsets when available. Search again for each question.'
           )}
         </p>
         {!!chunkCount && (
           <p className='text-sm'>
-            {t('Embedding requests for this search: {{count}}', {
+            {t('Maximum embedding requests: {{count}}', {
               count: formatNumber(
                 index &&
                   index.key === corpusKey &&
@@ -297,14 +311,18 @@ export function KnowledgeSearch(props: {
           <Button
             type='button'
             variant='outline'
-            disabled={props.disabled || job.isPending || !index}
+            disabled={props.disabled || job.isPending || !ownerId}
             onClick={() => {
+              if (ownerId)
+                void clearDocumentIndexes(ownerId).catch(() =>
+                  setError(t('Unable to complete the request'))
+                )
               setIndex(null)
               setResult(null)
               setReport(null)
             }}
           >
-            {t('Clear session index')}
+            {t('Clear my indexes on this browser')}
           </Button>
           {job.isPending && (
             <Button
@@ -353,11 +371,6 @@ export function KnowledgeSearch(props: {
           </p>
         )}
         {error && <p role='alert'>{error}</p>}
-        {result && searchedQuery !== query && (
-          <p className='text-muted-foreground text-sm break-words'>
-            {t('Knowledge query')}: {searchedQuery}
-          </p>
-        )}
         {result?.length === 0 && (
           <p role='status'>{t('No matching passages')}</p>
         )}

@@ -439,7 +439,7 @@ test('attaches a backtest result and asks without a document', async () => {
   })
 })
 
-test('reuse displayed passages across questions until the corpus changes', async () => {
+test('a changed question requires fresh retrieval before answering', async () => {
   const user = userEvent.setup()
   const client = new QueryClient()
   const search = vi.spyOn(api, 'post').mockResolvedValue({
@@ -488,11 +488,16 @@ test('reuse displayed passages across questions until the corpus changes', async
   await screen.findByLabelText('Result title')
   await user.clear(query)
   expect(screen.getByLabelText('Result title')).toHaveValue('E01')
-  expect(ask).toBeDisabled()
+  expect(ask).not.toBeInTheDocument()
   await user.type(query, 'How to reset?')
-  await user.click(ask)
+  await user.click(screen.getByRole('button', { name: 'Keyword search' }))
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Ask agent using these passages',
+    })
+  )
   await waitFor(() => expect(chat).toHaveBeenCalledTimes(2))
-  expect(search).toHaveBeenCalledTimes(1)
+  expect(search).toHaveBeenCalledTimes(2)
   expect(JSON.parse(chat.mock.calls[1][1].body)).toMatchObject({
     question: 'How to reset?',
     documents: [{ text: 'E01: reset' }],

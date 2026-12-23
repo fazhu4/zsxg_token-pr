@@ -16,7 +16,7 @@ export function ResearchModelSettings(props: {
   model: string
   disabled: boolean
   onBusyChange: (busy: boolean) => void
-  onTokenChange: (token: string) => void
+  onTokenChange: (token: string, id?: number) => void
   onModelChange: (model: string) => void
 }) {
   const { t } = useTranslation()
@@ -82,16 +82,16 @@ export function ResearchModelSettings(props: {
     mutationFn: async ({ id, version }: { id: number; version: number }) => {
       const result = requireServerSuccess(await fetchTokenKey(id))
       if (!result.data?.key) throw new Error('Missing token key')
-      return { key: result.data.key, version }
+      return { key: result.data.key, version, id }
     },
-    onSuccess: ({ key, version }) => {
+    onSuccess: ({ key, version, id }) => {
       if (
         version !== requestVersion.current ||
         useAuthStore.getState().auth.user?.id !== props.ownerId
       ) {
         return
       }
-      props.onTokenChange(key.startsWith('sk-') ? key : `sk-${key}`)
+      props.onTokenChange(key.startsWith('sk-') ? key : `sk-${key}`, id)
       setRevealedKey(key.startsWith('sk-') ? key : `sk-${key}`)
     },
     onError: (error) => handleServerError(error, t('Unable to load API token')),

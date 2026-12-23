@@ -193,3 +193,55 @@ test('answering retrieved passages bypasses keyword filtering and preserves cita
   })
   expect(report.kind).toBe('answer')
 })
+
+test('restores per-document vectors after reload, embedding only changed sources and the current question', async () => {
+  const saved = new Map()
+  const cache = {
+    get: async (id: number) => saved.get(id),
+    put: async (id: number, record: unknown) => {
+      saved.set(id, structuredClone(record))
+    },
+  }
+  const calls: string[][] = []
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    const input: string[] = JSON.parse(String(init.body)).input
+    calls.push(input)
+    return {
+      ok: true,
+      json: async () => ({
+        data: input.map((text, index) => ({
+          index,
+          embedding: text.includes('库存') ? [0, 1] : [1, 0],
+        })),
+      }),
+    }
+  })
+  const options = {
+    documents: docs,
+    model: 'embed',
+    token: 'secret',
+    query: '融资',
+    signal: new AbortController().signal,
+    index: null,
+    onProgress: vi.fn(),
+    cache,
+  }
+  await semanticSearch(options)
+  const next = await semanticSearch({ ...options, query: '库存' })
+  expect(next.passages[0].documentId).toBe(2)
+  await semanticSearch({ ...options, documents: docs.slice(0, 1) })
+  await semanticSearch({
+    ...options,
+    documents: [docs[0], { ...docs[1], text: 'changed' }],
+  })
+  expect(calls).toEqual([
+    docs.map((d) => d.text),
+    ['融资'],
+    ['库存'],
+    ['融资'],
+    ['changed'],
+    ['融资'],
+  ])
+  expect(JSON.stringify([...saved])).not.toContain('secret')
+  expect(JSON.stringify([...saved])).not.toContain('央行')
+})

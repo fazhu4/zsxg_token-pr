@@ -44,6 +44,7 @@ import { api } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { clearDocumentIndexes } from './document-index'
 import { FXReference } from './fx-reference'
 import { KnowledgeLibrary } from './knowledge-library'
 import type { KnowledgeMetadata } from './knowledge-metadata'
@@ -73,6 +74,7 @@ type AssistantInput = {
 
 export function ResearchAssistant() {
   const { t } = useTranslation()
+  const [tokenId, setTokenId] = useState<number>()
   const [token, setToken] = useState('')
   const [model, setModel] = useState('deepseek-flash')
   const [question, setQuestion] = useState('')
@@ -98,6 +100,7 @@ export function ResearchAssistant() {
     setSelectedIds([])
     setScope('*')
     setAnalysisContext('')
+    setTokenId(undefined)
     setToken('')
     setAnswer('')
     setAnswerIncomplete(false)
@@ -221,6 +224,9 @@ export function ResearchAssistant() {
       requireServerSuccess(response.data)
     },
     onSuccess: (_result, variables) => {
+      void clearDocumentIndexes(variables.ownerId, variables.id).catch(
+        () => undefined
+      )
       if (useAuthStore.getState().auth.user?.id !== variables.ownerId) return
       setSelectedIds((old) => old.filter((id) => id !== variables.id))
       setAnswer('')
@@ -472,7 +478,10 @@ export function ResearchAssistant() {
                 ownerId={userId}
                 model={model}
                 disabled={pending}
-                onTokenChange={setToken}
+                onTokenChange={(key, id) => {
+                  setToken(key)
+                  setTokenId(id)
+                }}
                 onBusyChange={setCredentialsBusy}
                 onModelChange={setModel}
               />
@@ -487,7 +496,10 @@ export function ResearchAssistant() {
                   id='research-token'
                   type='password'
                   value={token}
-                  onChange={(e) => setToken(e.target.value)}
+                  onChange={(e) => {
+                    setTokenId(undefined)
+                    setToken(e.target.value)
+                  }}
                   autoComplete='off'
                   disabled={pending}
                 />
@@ -604,6 +616,7 @@ export function ResearchAssistant() {
       />
       <KnowledgeSearch
         key={`search:${userId ?? 'anonymous'}`}
+        tokenId={tokenId}
         documents={searchDocuments}
         allDocuments={documents.data ?? []}
         token={token}
